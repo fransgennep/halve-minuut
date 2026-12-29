@@ -5,11 +5,11 @@ R={'a':{"Willem Alexander's broer Constantijn":"Prins Constantijn","Rico Kwadraa
 'd':{"Marktplaats-koopje":"Marktplaats","Garlic press":"Knoflookpers","Stanley Cup":"Stanley-beker","Hugo":"Espresso Martini","Hema-worst":"HEMA-worst","Barbiepop":"Kleurplaat","Philips":"Douwe Egberts","Stofzuiger":"Dweil","Champagne":"Prosecco"},
 'e':{"Freekick":"Vrije trap","Brandweerman":"Dierenarts","Bridge":"Domino","Sinterklaasavond":"Pakjesavond"}}
 # Af en toe iets uit Nijmegen, Wijchen en Gennep: hoogstens één per kaartje.
-LOCAL={'a':{"Jack van Gelder":"Ben Saunders","Anky van Grunsven":"Claude","Karl Lagerfeld":"Tim Swinkels","Rico Verhoeven":"Dionne Stax","Rutger Bregman":"Ronnie Ruysdael","Ellen ten Damme":"Sieneke","Thomas Acda":"Karel de Grote","Wibi Soerjadi":"Frank Boeijen"},
-'c':{"Little Britain":"Fahhh","GTA":"GTA 6","Blackadder":"Sjors & Sjimmie"},
-'b':{"Oslo":"Gaza","Salzburg":"Overasselt","Ardèche":"Radboud Universiteit","Comomeer":"Kronenburgerpark","Noordkaap":"Brakkenstein","Zanzibar":"Lentse Warande","Anfield":"Koningsplein","Wales":"Hertogplein","Corsica":"Faberplein","Knokke":"Grote Markt","Madagaskar":"Hotel de Kroon","Bonaire":"Maasbrug","Zürich":"Stevenstoren","Kaapverdië":"Waalbrug","Durbuy":"Goffertpark","Cinque Terre":"Keizer Karelplein","Gerlos":"Berendonck","Faeröer":"Kasteel Wijchen","Cappadocië":"Genneperhuis","Petra":"Mookerplas","Serengeti":"De Niers"},
-'d':{"Hoorapparaat":"Haartransplantatie","La Place":"Ozempic","Sproeten":"Microplastics","Strijkplank":"Anthropic","Theedoek":"Koeltekaart","Hacky sack":"Page-toiletpapier"},
-'e':{"Bobsleeën":"Odido-hack","Blindedarm":"Hantavirus","Bermtoerisme":"Netcongestie","Domino":"Brandstofprijzen","Kruiswoordpuzzel":"Chemsex","Lentekriebels":"Manosphere","Six seven":"67 (six-seven)","Winterdip":"Volleybalfeesten","Side hustle":"Flamingo's","Quiet quitting":"Mè.rtzitting","No-show":"Bombakkes","Tijgermug":"Trekvogels","Catfish":"Vitesse","Karten":"NEC","Backgammon":"Nijmeegse Vierdaagse","Aziatische hoornaar":"Via Gladiola","Fileleed":"Zevenheuvelenloop"}}
+LOCAL={'a':{"Karin Bloemen":"Gers Pardoel","Jack van Gelder":"Ben Saunders","Anky van Grunsven":"Claude","Karl Lagerfeld":"Tim Swinkels","Rico Verhoeven":"Dionne Stax","Rutger Bregman":"Ronnie Ruysdael","Ellen ten Damme":"Sieneke","Thomas Acda":"Karel de Grote","Wibi Soerjadi":"Frank Boeijen"},
+'c':{"Vier Jaargetijden":"LUX","Guitar Hero":"muZIEum","De zeven zussen":"Valkhof Museum","Dallas":"Orientalis","Little Britain":"Fahhh","GTA":"GTA 6","Blackadder":"Sjors & Sjimmie"},
+'b':{"Hongkong":"Hong Kong","Tilburg":"Eufraat","Groenland":"Waalkade","Rhodos":"Ooijpolder","Cyprus":"De Bastei","Costa Brava":"Lange Hezelstraat","Finland":"De Vasim","Oostende":"De Lentloper","Algarve":"Duivelsberg","Bordeaux":"Stadseiland Veur-Lent","Mumbai":"Bottendaal","Texas":"Sint-Jansberg","Nice":"Plein 1944","Oslo":"Gaza","Salzburg":"Overasselt","Ardèche":"Radboud Universiteit","Comomeer":"Kronenburgerpark","Noordkaap":"Brakkenstein","Zanzibar":"Lentse Warande","Anfield":"Koningsplein","Wales":"Hertogplein","Corsica":"Faberplein","Knokke":"Grote Markt","Madagaskar":"Hotel de Kroon","Bonaire":"Maasbrug","Zürich":"Stevenstoren","Kaapverdië":"Waalbrug","Durbuy":"Goffertpark","Cinque Terre":"Keizer Karelplein","Gerlos":"Berendonck","Faeröer":"Kasteel Wijchen","Cappadocië":"Genneperhuis","Petra":"Mookerplas","Serengeti":"De Niers"},
+'d':{"Waterkoker":"Aarnoutse","Dunschiller":"Replay Toys","Gelnagels":"Het Kaashuis Gennep","Hanenkam":"Novita","Slaapmasker":"Carillon","Kurkentrekker":"De Stadsherberg","Hogedrukspuit":"De Dragonder","Hoorapparaat":"Haartransplantatie","La Place":"Ozempic","Sproeten":"Microplastics","Strijkplank":"Anthropic","Theedoek":"Koeltekaart","Hacky sack":"Page-toiletpapier"},
+'e':{"Backpacken":"Ossebraadfeesten","Accountant":"Niersjaarsduik","Lasergame":"Metworstrennen","Vrije trap":"Loc '94","Bobsleeën":"Odido-hack","Blindedarm":"Hantavirus","Bermtoerisme":"Netcongestie","Domino":"Brandstofprijzen","Kruiswoordpuzzel":"Chemsex","Lentekriebels":"Manosphere","Six seven":"67 (six-seven)","Winterdip":"Volleybalfeesten","Side hustle":"Flamingo's","Quiet quitting":"Mè.rtzitting","No-show":"Bombakkes","Tijgermug":"Trekvogels","Catfish":"Vitesse","Karten":"NEC","Backgammon":"Nijmeegse Vierdaagse","Aziatische hoornaar":"Via Gladiola","Fileleed":"Zevenheuvelenloop"}}
 r=random.Random(2027);L={}
 for k in 'abcde':
     w=[x.strip() for l in open(k+'.txt') for x in l.strip().split('|')]
@@ -18,13 +18,13 @@ for k in 'abcde':
     r.shuffle(w); L[k]=w
 al=[x.lower() for w in L.values() for x in w]; assert len(set(al))==1000,[x for x,n in collections.Counter(al).items() if n>1]
 # Stonden al in de lijst, maar tellen ook als eigen woord.
-local={n for x in LOCAL.values() for n in x.values()}|{'Vuurwerkverbod','B&B Vol Liefde','Deepfake','Winterberg'}
+local={n for x in LOCAL.values() for n in x.values()}|{'Vuurwerkverbod','B&B Vol Liefde','Deepfake','Winterberg','Van der Valk','Doornroosje'}
 def clash(c):
     if len(local&set(c))>1: return True
     s=[set(t[:6] for t in x.lower().replace('-',' ').split() if len(t)>3) for x in c]
     return any(s[i]&s[j] for i in range(5) for j in range(i)) or any(a!=b and a.lower() in b.lower() for a in c for b in c)
 get=lambda i:[L[k][i] for k in 'abcde']
-for _ in range(200):
+for _ in range(5000):
     bad=[i for i in range(200) if clash(get(i))]
     if not bad: break
     for i in bad: j,k=r.randrange(200),r.choice('abcde'); L[k][i],L[k][j]=L[k][j],L[k][i]
