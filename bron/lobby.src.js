@@ -5,11 +5,11 @@ import qrcode from 'qrcode-generator';
 export function connect({ url, key, code, id, onMembers, onStatus }) {
   const client = new RealtimeClient(`${url.replace(/^http/, 'ws')}/realtime/v1`, { params: { apikey: key } });
   const channel = client.channel(`halve-minuut-${code}`, { config: { presence: { key: id } } });
-  let own = null, joined = false, closed = false, check = 0;
+  let own = null, joined = false, closed = false, silent = false, check = 0;
   const send = () => { if (joined && own && !closed) void channel.track(own).catch(() => {}); };
   const members = () => Object.values(channel.presenceState()).map((list) => list.at(-1)).filter((x) => x && typeof x.id === 'string');
   channel.on('presence', { event: 'sync' }, () => {
-    if (closed) return;
+    if (closed || silent) return;
     const list = members();
     onMembers(list);
     // Na een onderbreking kan de eigen aanmelding zijn verdwenen.
@@ -17,15 +17,18 @@ export function connect({ url, key, code, id, onMembers, onStatus }) {
     if (own && !list.some((x) => x.id === id)) check = setTimeout(send, 1500);
   });
   channel.subscribe((status) => {
-    if (closed) return;
+    if (closed || silent) return;
     joined = status === 'SUBSCRIBED';
     onStatus(joined ? 'aan' : 'uit');
     send();
   });
+  const close = () => { closed = true; clearTimeout(check); void client.removeChannel(channel).catch(() => {}); client.disconnect(); };
   return {
     publish(payload) { own = payload; send(); },
     alive: () => joined && client.isConnected(),
-    close() { closed = true; clearTimeout(check); void client.removeChannel(channel).catch(() => {}); client.disconnect(); },
+    close,
+    /** Nog één laatste bericht, daarna weg. */
+    leave(payload) { silent = true; own = payload; send(); setTimeout(close, 700); },
   };
 }
 

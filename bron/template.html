@@ -143,7 +143,7 @@ dialog ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 <script>
 'use strict';
 const CARDS = __CARDS__;
-const LINK = '__LINK__', PLAYERS = 8, TURN_MS = 30000, KEY = 'halve-minuut.v1';
+const LINK = '__LINK__', PLAYERS = 8, TURN_MS = 30000, KEY = 'halve-minuut.v3';
 const $ = (id) => document.getElementById(id);
 const colors = { blue: 'blauw', yellow: 'geel' };
 
@@ -157,26 +157,21 @@ function shuffled(ids, seed) {
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   return list;
 }
-/**
- * Zonder groep zijn er altijd acht stapels. In een groep van `count` spelers houdt iedereen zijn eigen stapel, blijft er één
- * achter de hand voor een laatkomer (nummer count + 1) en wordt de rest onderaan de stapels van de spelers verdeeld.
- */
-function pile(color, player, game, count = 0) {
+/** De acht stapels van een spel. Stapel 0 is alles, voor wie met één telefoon speelt. */
+function stack(color, slot, game) {
   const half = CARDS.map((_, i) => i).filter((i) => (i % 2 === 0) === (color === 'blue'));
   const list = shuffled(half, game * 7919 + (color === 'blue' ? 1 : 2));
-  if (player === 0) return list;
-  // Bij geel telt de verdeling andersom, zodat iedere speler evenveel kaartjes heeft.
-  const owner = (i) => (color === 'blue' ? i % PLAYERS : PLAYERS - 1 - (i % PLAYERS)) + 1;
-  const own = list.filter((_, i) => owner(i) === player);
-  if (!count || player > count) return own;
-  return [...own, ...list.filter((_, i) => owner(i) > count + 1).filter((_, i) => i % count === (color === 'blue' ? player - 1 : count - player))];
+  // Bij geel telt de verdeling andersom, zodat iedere stapel even groot is.
+  return slot === 0 ? list : list.filter((_, i) => (color === 'blue' ? i % PLAYERS : PLAYERS - 1 - (i % PLAYERS)) === slot - 1);
 }
 
-const fresh = () => ({ player: null, game: 1, count: 0, round: null, name: state?.name ?? '', used: { blue: 0, yellow: 0 }, turn: null, lobby: null });
+/** `slots`: de stapels van deze telefoon. `used`: hoeveel er per stapel en kleur al is gespeeld. */
+const fresh = () => ({ slots: [], used: {}, game: 1, turn: null, lobby: null, name: state?.name ?? '', sound: state?.sound ?? false });
 var state = fresh();
 try { state = { ...state, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* Begin opnieuw. */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* Privévenster: alleen tijdens dit bezoek. */ } };
-const left = (color) => pile(color, state.player, state.game, state.count).length - state.used[color];
+const rest = (color, slot) => Math.max(0, stack(color, slot, state.game).length - (state.used[slot]?.[color] ?? 0));
+const left = (color) => state.slots.reduce((sum, slot) => sum + rest(color, slot), 0);
 
 /* ---- Geluid ---- */
 let audio = null, planned = [];
@@ -216,10 +211,12 @@ function show(id) { for (const x of ['setup', 'lobby', 'home', 'turn']) $(x).hid
 
 async function open(color) {
   if (state.turn || !left(color)) return;
-  const card = pile(color, state.player, state.game, state.count)[state.used[color]];
+  const slot = state.slots.find((x) => rest(color, x)), used = state.used[slot] ??= { blue: 0, yellow: 0 };
+  const card = stack(color, slot, state.game)[used[color]];
   state.turn = { color, card, end: Date.now() + TURN_MS, marks: [], over: false };
-  state.used[color]++; // Meteen gebruikt: ook na sluiten komt dit kaartje niet terug.
+  used[color]++; // Meteen gebruikt: ook na sluiten komt dit kaartje niet terug.
   save();
+  noteUse();
   drawTurn();
   void keepAwake();
   await wakeAudio();
@@ -290,16 +287,15 @@ function finish(timeUp) {
 
 /* ---- Schermen ---- */
 function home() {
-  if (pending) { const next = pending; pending = null; return begin(next); }
-  if (state.player === null) { if (state.lobby) return drawLobby(); drawGame(); return show('setup'); }
-  $('who').textContent = [state.lobby && state.name, state.player ? `speler ${state.player}` : 'één telefoon', state.game > 1 && `spel ${state.game}`].filter(Boolean).join(' · ').replace(/^./, (x) => x.toUpperCase());
+  if (!state.slots.length) { if (state.lobby) return drawLobby(); drawGame(); return show('setup'); }
+  $('who').textContent = [state.lobby && state.name, state.slots[0] ? `speler ${state.slots[0]}` : 'eén telefoon', state.game > 1 && `spel ${state.game}`].filter(Boolean).join(' · ').replace(/^./, (x) => x.toUpperCase());
   for (const button of document.querySelectorAll('.pile')) {
     const color = button.dataset.color, n = left(color);
     button.disabled = !n;
     button.querySelector('small').textContent = n ? `nog ${n} ${n === 1 ? 'kaartje' : 'kaartjes'}` : 'deze stapel is op';
   }
   show('home');
-  if (!left('blue') && !left('yellow')) shuffleDialog(true);
+  if (!left('blue') && !left('yellow')) emptyDialog();
 }
 
 const el = (tag, props = {}, ...children) => { const x = Object.assign(document.createElement(tag), props); x.append(...children); return x; };
@@ -314,16 +310,14 @@ function menu() {
   openDialog('Menu',
     ...(canInstall() ? [el('button', { className: 'main-button', textContent: 'Zet op je telefoon', onclick: install })] : []),
     ...(state.lobby ? [item('Wie doen er mee', () => { $('dialog').close(); drawLobby(); })] : []),
-    item('Deel de link', shareDialog),
     Object.assign(item(state.sound ? '✓ Geluid werkt' : 'Test het geluid', soundDialog), { disabled: !!state.sound }),
     item('Spelregels', rulesDialog),
-    item('Nog een potje', () => shuffleDialog(false)),
-    item('Nieuwe groep of ander nummer', resetDialog),
+    ...(state.lobby ? [] : [item('Terug naar het begin', resetDialog)]),
     closeButton());
 }
 /** Twee seconden vasthouden, zodat niemand per ongeluk of voor de grap het spel van een ander reset. */
 function holdButton(text, action) {
-  const button = el('button', { className: 'main-button hold' }, el('span', { textContent: text }));
+  const button = el('button', { type: 'button', className: 'main-button hold' }, el('span', { textContent: text }));
   let timer = 0;
   const stop = () => { clearTimeout(timer); timer = 0; button.classList.remove('busy'); };
   const start = () => { if (timer) return; button.classList.add('busy'); timer = setTimeout(() => { stop(); navigator.vibrate?.(60); action(); }, 2000); };
@@ -334,11 +328,11 @@ function holdButton(text, action) {
   button.oncontextmenu = (event) => event.preventDefault();
   return button;
 }
+/** Alleen voor wie zonder groep speelt; een groep verlaat je via 'Wie doen er mee'. */
 function resetDialog() {
   openDialog('Terug naar het begin?',
-    el('p', { textContent: 'Je kiest opnieuw een nummer en deze telefoon vergeet welke kaartjes al zijn geweest. Handig voor een nieuwe groep.' }),
-    el('p', { textContent: 'Midden in een spel? Kies dan alleen een nummer dat nog niemand heeft gebruikt.' }),
-    holdButton('Houd 2 seconden ingedrukt', () => { leaveLobby(); state = fresh(); save(); $('dialog').close(); home(); }),
+    el('p', { textContent: 'Deze telefoon vergeet dan welke kaartjes al zijn geweest.' }),
+    holdButton('Houd 2 seconden ingedrukt', () => { state = fresh(); save(); $('dialog').close(); home(); }),
     closeButton('Terug'));
 }
 function drawGame() {
@@ -361,38 +355,31 @@ async function soundDialog() {
   // Pas antwoorden als de toon klaar is, dan kan hij ook niet door elkaar klinken.
   setTimeout(() => { yes.disabled = no.disabled = false; }, 1500);
 }
-function shuffleDialog(empty) {
+function emptyDialog() {
+  if (state.lobby) return openDialog('Jouw kaartjes zijn op', el('p', { textContent: `Is er nog een vrije stapel, dan krijg je die vanzelf zodra jij en ${state.lobby.host ? 'de anderen' : hostName()} internet hebben. Anders leest iemand anders voor.` }), closeButton());
   const next = state.game + 1;
-  const rest = left('blue') + left('yellow');
-  openDialog(empty ? 'Al jouw kaartjes zijn geweest' : 'Nog een potje?',
-    ...(empty ? [] : [el('p', { textContent: `Speel gewoon door. Jij hebt nog ${rest} ${rest === 1 ? 'kaartje' : 'kaartjes'} die nog niemand heeft gezien.` }),
-      el('button', { className: 'main-button', textContent: 'Doorspelen', onclick: () => $('dialog').close() }), el('h2', { textContent: 'Of opnieuw schudden' })]),
-    el('p', { textContent: `${empty ? '' : 'Doe dit pas als de kaartjes op zijn. '}Je gaat naar spel ${next} en kaartjes van eerder kunnen terugkomen.` }),
-    ...(state.lobby ? [el('p', { textContent: `Beter: ga naar Menu → Wie doen er mee${state.lobby.host ? ' en start daar een nieuw spel' : `. ${hostName()} kan daar een nieuw spel starten`}. Dan gaat iedereen tegelijk mee.` })] : []),
-    ...(state.player ? [el('p', { textContent: `Doe dit samen: iedereen moet op spel ${next} staan, anders krijgen jullie dezelfde kaartjes.` })] : []),
-    holdButton(`Houd vast voor spel ${next}`, () => { state = { ...state, game: next, used: { blue: 0, yellow: 0 }, turn: null }; save(); $('dialog').close(); home(); }),
-    closeButton(empty ? 'Nog niet' : 'Terug'));
+  openDialog('Al jouw kaartjes zijn geweest',
+    el('p', { textContent: `Je gaat naar spel ${next} en kaartjes van eerder kunnen terugkomen.` }),
+    ...(state.slots[0] ? [el('p', { textContent: `Doe dit samen: iedereen moet op spel ${next} staan, anders krijgen jullie dezelfde kaartjes.` })] : []),
+    holdButton(`Houd vast voor spel ${next}`, () => { state = { ...state, game: next, used: {}, turn: null }; save(); $('dialog').close(); home(); }),
+    closeButton('Nog niet'));
 }
 function rulesDialog() {
-  const rules = ['Speel in teams. Eén speler kiest een kleur, het eigen team raadt.', 'De tijd loopt zodra het kaartje opent: 30 seconden.', 'Omschrijf de vijf woorden. Zeg het woord zelf niet, ook geen deel ervan of een vertaling.', 'Geraden? Tik het woord aan. Ieder geraden woord is een punt.', 'Hoor je de toon, dan is de beurt voorbij. Houd de score zelf bij.'];
+  const rules = ['Speel in teams. Eén speler kiest een kleur, het eigen team raadt.', 'De tijd loopt zodra het kaartje opent: 30 seconden.', 'Omschrijf de vijf woorden. Zeg het woord zelf niet, ook geen deel ervan of een vertaling.', 'Geraden? Tik het woord aan. Ieder geraden woord is een punt.', 'Hoor je de toon, dan is de beurt voorbij. Houd de score zelf bij.', 'Nog een potje? Speel gewoon door: gespeelde kaartjes komen die avond niet terug.'];
   openDialog('Spelregels', el('ul', {}, ...rules.map((x) => el('li', { textContent: x }))), closeButton());
 }
-function shareDialog() {
-  const image = el('img', { className: 'qr', src: './qr.svg', alt: 'QR-code naar het spel' });
-  openDialog('Deel de link', el('p', { textContent: 'Laat de anderen deze code scannen. Ze hebben daar één keer internet voor nodig.' }), image, el('p', { className: 'link' }, ...LINK.replace('https://', '').split(/(?<=\/)/).flatMap((part) => [part, el('wbr')])),
-    ...(navigator.share ? [el('button', { className: 'main-button', textContent: 'Stuur de link', onclick: () => navigator.share({ title: 'Halve Minuut', url: LINK }).catch(() => {}) })] : []), closeButton());
-}
-
-/* ---- Wachtkamer ----
- * Iedereen meldt zich met een voornaam in hetzelfde kanaal. De telefoon die de groep begon (de gastheer) bepaalt de volgorde en
- * stuurt die mee in zijn eigen aanmelding, dus wie later binnenkomt krijgt vanzelf de laatste stand. Na de start is geen internet nodig. */
+/* ---- Groep ----
+ * Eén groep is één avond met één spel. Iedereen meldt zich met een voornaam in hetzelfde kanaal. De telefoon die de groep begon
+ * (de spelleider) deelt de acht stapels uit en stuurt die verdeling mee in zijn eigen aanmelding. Iedere telefoon meldt hoe ver zijn
+ * stapels zijn. Zo gaat een stapel van iemand die weggaat verder waar die gebleven was, en komt geen kaartje twee keer voorbij.
+ * Spelen kan zonder internet; alleen aanmelden en wijzigen van de groep niet. */
 const SERVER = 'https://tsgefakagvbhtuzvjtsw.supabase.co', SERVER_KEY = 'sb_publishable_mAmgOFQs1a_Rq2CJtp5PqA_hps2QgWL', BUILD = '__BUILD__';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-let link = null, online = [], linkState = 'uit', pending = null, scriptReady = null, lastTry = 0;
+let link = null, online = [], linkState = 'uit', scriptReady = null, lastTry = 0;
 const cleanName = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 16);
 const cleanCode = (x) => String(x ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const randomText = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => LETTERS[x % LETTERS.length]).join('');
-const hostName = () => state.lobby?.names?.[state.lobby.hostId] || 'de gastheer';
+const hostName = () => state.lobby?.names?.[state.lobby.hostId] || 'de spelleider';
 
 function loadScript() {
   scriptReady ??= new Promise((resolve, reject) => { document.head.append(el('script', { src: './lobby.js', onload: resolve, onerror: () => { scriptReady = null; reject(new Error('Geen verbinding')); } })); });
@@ -409,55 +396,90 @@ async function connectLobby() {
   publish();
   refreshLobby();
 }
-/** Alleen de gastheer stuurt de stand van de groep mee. */
-function publish() {
+function publish(extra = {}) {
   const { lobby } = state;
-  if (lobby) link?.publish({ id: lobby.id, name: state.name, build: BUILD, ...(lobby.host ? { host: true, order: lobby.order, names: lobby.names, game: lobby.game, start: lobby.start, prep: lobby.prep } : {}) });
+  if (!lobby) return;
+  const { order, names, game, started, stacks, known, removed } = lobby;
+  link?.publish({ id: lobby.id, name: state.name, build: BUILD, used: state.used, ...(lobby.host ? { host: true, order, names, game, started, stacks, known, removed } : {}), ...extra });
 }
-function leaveLobby() { link?.close(); link = null; online = []; pending = null; linkState = 'uit'; }
+function leaveLobby() {
+  // Meld eerst hoe ver de stapels zijn, zodat de spelleider ze goed kan doorgeven.
+  if (state.lobby) link?.leave({ id: state.lobby.id, name: state.name, build: BUILD, used: state.used, left: true });
+  link = null;
+  online = [];
+  linkState = 'uit';
+}
+
+/* Stapels uitdelen: alleen op de telefoon van de spelleider. */
+const count = (x) => Math.max(0, Math.floor(Number(x) || 0));
+const further = (a, b) => ({ blue: Math.max(count(a?.blue), count(b?.blue)), yellow: Math.max(count(a?.yellow), count(b?.yellow)) });
+const stackLeft = (lobby, slot, color) => Math.max(0, stack(color, slot, lobby.game).length - count(lobby.known[slot]?.[color]));
+function freeStacks(lobby) {
+  const taken = new Set(Object.values(lobby.stacks).flat());
+  // Liever een nieuwe stapel dan een die al deels is gespeeld.
+  return Array.from({ length: PLAYERS }, (_, i) => i + 1).filter((slot) => !taken.has(slot) && stackLeft(lobby, slot, 'blue') + stackLeft(lobby, slot, 'yellow') > 0)
+    .sort((a, b) => count(lobby.known[a]?.blue) + count(lobby.known[a]?.yellow) - count(lobby.known[b]?.blue) - count(lobby.known[b]?.yellow) || a - b);
+}
+function dealOut(lobby) {
+  if (!lobby.started) return;
+  for (const id of lobby.order) {
+    const own = lobby.stacks[id], free = freeStacks(lobby);
+    if (!free.length) return;
+    if (!own) { lobby.stacks[id] = [free[0]]; continue; }
+    const rest = (color) => own.reduce((sum, slot) => sum + stackLeft(lobby, slot, color), 0), blue = rest('blue'), yellow = rest('yellow');
+    // Is een kleur op, dan komt er een stapel bij. De laatste vrije stapel blijft voor een nieuwe speler, tenzij alles op is.
+    if (blue + yellow === 0 || ((!blue || !yellow) && free.length > 1)) own.push(free[0]);
+  }
+}
+function removeMember(id) {
+  const { lobby } = state;
+  lobby.order = lobby.order.filter((x) => x !== id);
+  delete lobby.stacks[id];
+  if (!lobby.removed.includes(id)) lobby.removed.push(id);
+}
 
 function onMembers(list) {
   const { lobby } = state;
   if (!lobby) return;
   online = list.slice(0, 40).map((x) => ({ ...x, name: cleanName(x.name) || 'Naamloos' }));
   if (lobby.host) {
-    let changed = false;
-    for (const { id, name } of online) {
-      if (!lobby.order.includes(id)) { lobby.order.push(id); changed = true; }
-      if (lobby.names[id] !== name) { lobby.names[id] = name; changed = true; }
+    const before = JSON.stringify(lobby);
+    for (const { id, name, used, left } of online) {
+      if (id === lobby.id) continue;
+      for (const slot of lobby.stacks[id] ?? []) lobby.known[slot] = further(lobby.known[slot], used?.[slot]);
+      lobby.names[id] = name;
+      if (left) removeMember(id); else if (!lobby.order.includes(id) && !lobby.removed.includes(id)) lobby.order.push(id);
     }
-    if (changed) publish();
+    online = online.filter((x) => !x.left);
+    dealOut(lobby);
+    if (JSON.stringify(lobby) !== before) publish();
   } else {
-    const host = online.find((x) => x.host === true && (!lobby.hostId || x.id === lobby.hostId));
-    if (host && Array.isArray(host.order) && host.names && typeof host.names === 'object') {
-      Object.assign(lobby, { hostId: host.id, game: Math.max(1, Math.floor(host.game) || 1), start: host.start ?? null, prep: !!host.prep,
-        order: host.order.map(String), names: Object.fromEntries(Object.entries(host.names).map(([id, name]) => [id, cleanName(name)])) });
+    const host = online.find((x) => x.host === true && !x.left && (!lobby.hostId || x.id === lobby.hostId));
+    if (host && Array.isArray(host.order) && Array.isArray(host.removed) && [host.names, host.stacks, host.known].every((x) => x && typeof x === 'object')) {
+      Object.assign(lobby, { hostId: host.id, game: Math.max(1, count(host.game)), started: host.started === true, order: host.order.map(String), removed: host.removed.map(String), known: host.known,
+        stacks: Object.fromEntries(Object.entries(host.stacks).map(([id, slots]) => [id, (Array.isArray(slots) ? slots : []).filter((x) => Number.isInteger(x) && x >= 1 && x <= PLAYERS)])),
+        names: Object.fromEntries(Object.entries(host.names).map(([id, name]) => [id, cleanName(name)])) });
       if (host.build !== BUILD) void navigator.serviceWorker?.getRegistration().then((x) => x?.update()).catch(() => {});
-      follow();
     }
   }
+  follow();
   save();
   refreshLobby();
 }
-/** Welk nummer hoort bij deze telefoon? Na de start is er nog plek voor één laatkomer. */
-function numberOf(id) {
-  const { order, start, prep } = state.lobby, n = order.indexOf(id) + 1;
-  return n && n <= Math.min(PLAYERS, start && !prep ? start.count + 1 : PLAYERS) ? n : null;
-}
-/** Is er een nieuw spel gestart, ga dan mee. Loopt er nog een beurt, dan pas daarna. */
+/** Neemt de eigen stapels over uit de verdeling. Een beurt die loopt, gaat gewoon door. */
 function follow() {
-  const { start, order, id } = state.lobby;
-  if (!start || start.round === state.round || !(start.count >= 1 && start.count <= PLAYERS)) return;
-  const n = order.indexOf(id) + 1;
-  if (!n || n > Math.min(PLAYERS, start.count + 1)) return;
-  const next = { player: n, count: start.count, game: Math.max(1, Math.floor(start.game) || 1), round: start.round };
-  if (state.turn) pending = next; else begin(next);
-}
-function begin(next) {
-  state = { ...state, ...next, used: { blue: 0, yellow: 0 }, turn: null };
+  const { lobby } = state;
+  if (!lobby.started) return;
+  const slots = lobby.stacks[lobby.id] ?? [], playing = state.slots.length > 0;
+  const added = slots.filter((slot) => !state.slots.includes(slot));
+  // Een stapel van iemand anders gaat verder waar die gebleven was.
+  for (const slot of added) state.used[slot] = further(state.used[slot], lobby.known[slot]);
+  state.slots = [...slots];
+  state.game = lobby.game;
   save();
-  if ($('dialog').open) $('dialog').close();
-  home();
+  if (added.length) publish();
+  if (state.turn) return;
+  if (slots.length && !playing) { if ($('dialog').open) $('dialog').close(); home(); } else if (!$('home').hidden) home();
 }
 
 function nameDialog(title, code, done) {
@@ -483,60 +505,94 @@ function nameDialog(title, code, done) {
 }
 function newLobby(code, host) {
   const id = randomText(12);
-  return { code, host, id, hostId: host ? id : null, order: host ? [id] : [], names: host ? { [id]: state.name } : {}, game: 3, start: null, prep: false };
+  return { code, host, id, hostId: host ? id : null, order: host ? [id] : [], names: host ? { [id]: state.name } : {}, game: 3, started: false, stacks: {}, known: {}, removed: [], at: Date.now() };
 }
 $('startGroup').onclick = () => nameDialog('Start een groep', null, () => { state.lobby = newLobby(randomText(5), true); });
 const joinDialog = (code = '') => nameDialog('Doe mee met een groep', code, (chosen) => { state.lobby = newLobby(chosen, false); });
 $('joinGroup').onclick = () => joinDialog();
 
+function startGame() {
+  const { lobby } = state;
+  lobby.started = true;
+  lobby.stacks = Object.fromEntries(lobby.order.slice(0, PLAYERS).map((id, i) => [id, [i + 1]]));
+  lobby.known = {};
+  publish();
+  follow();
+}
+function removeDialog(id) {
+  const name = state.lobby.names[id];
+  openDialog(`${name} eruit halen?`,
+    el('p', { textContent: state.lobby.started ? `De kaartjes van ${name} komen vrij voor een ander. Wat al gespeeld is, komt niet terug.` : `${name} doet dan niet mee. Je kunt dit terugdraaien zolang ${name} het spel open heeft.` }),
+    el('button', { className: 'main-button', textContent: 'Eruit halen', onclick: () => { removeMember(id); dealOut(state.lobby); save(); publish(); $('dialog').close(); drawLobby(); } }), closeButton('Terug'));
+}
+function leaveDialog() {
+  const { host, started } = state.lobby;
+  openDialog(!host ? 'Stop je ermee?' : started ? 'Avond afsluiten?' : 'Groep stoppen?',
+    el('p', { textContent: host && !started ? 'De anderen moeten dan een nieuwe code scannen.' : host ? 'De groep stopt en deze telefoon vergeet welke kaartjes zijn gespeeld. Kies voor een volgende avond een ander spelnummer, dan zijn de kaartjes opnieuw geschud.'
+      : `Jouw kaartjes komen vrij voor een ander. Wil je later weer meedoen, scan dan opnieuw de code van ${hostName()}.` }),
+    holdButton('Houd 2 seconden ingedrukt', () => { leaveLobby(); state = fresh(); save(); $('dialog').close(); home(); }), closeButton('Terug'));
+}
+
+/** Een groep hoort bij één avond. Wie het spel later weer opent, kan meteen opnieuw beginnen. */
+function oldGroupDialog() {
+  const { lobby } = state;
+  if (!lobby || state.turn || Date.now() - (lobby.at || 0) < 20 * 3600_000) return false;
+  openDialog('Nieuwe avond?',
+    el('p', { textContent: `Deze telefoon zit nog in de groep van ${new Date(lobby.at || Date.now()).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}.` }),
+    el('button', { className: 'main-button', textContent: 'Opnieuw beginnen', onclick: () => { leaveLobby(); state = fresh(); save(); $('dialog').close(); home(); } }),
+    el('button', { className: 'quiet', textContent: 'Verder met deze groep', onclick: () => { lobby.at = Date.now(); save(); $('dialog').close(); } }));
+  return true;
+}
+
 const qrCache = {};
-/** Niet verversen terwijl iemand de knop vasthoudt, anders verdwijnt die onder de vinger. */
-const refreshLobby = () => { if (!$('lobby').hidden && !document.querySelector('#lobby .busy')) drawLobby(); };
+const refreshLobby = () => { if (!$('lobby').hidden) drawLobby(); };
 function drawLobby() {
-  const { lobby } = state, { host, order, names, start, prep } = lobby, setting = !start || prep, invite = `${LINK}?groep=${lobby.code}`;
-  const change = (action) => () => { action(); save(); publish(); drawLobby(); };
-  const rows = order.map((id, i) => {
-    const here = online.find((x) => x.id === id), n = numberOf(id);
-    const notes = [id === lobby.id && 'jij', id === lobby.hostId && id !== lobby.id && 'gastheer', !here && 'even weg', !n && (setting ? 'groep is vol' : 'doet mee vanaf het volgende spel'), here && here.build !== BUILD && 'heeft een andere versie'].filter(Boolean);
+  const { lobby } = state, { host, order, names, started, stacks, removed } = lobby, invite = `${LINK}?groep=${lobby.code}`;
+  const change = (action) => () => { action(); save(); publish(); follow(); refreshLobby(); };
+  const tool = (text, label, onclick, disabled = false) => el('button', { textContent: text, ariaLabel: label, onclick, disabled });
+  const row = (id, i) => {
+    const here = online.find((x) => x.id === id), out = i < 0, own = stacks[id], n = out ? null : started ? own?.[0] : i < PLAYERS ? i + 1 : null;
+    const rest = own?.reduce((sum, slot) => sum + stackLeft(lobby, slot, 'blue') + stackLeft(lobby, slot, 'yellow'), 0);
+    const notes = [id === lobby.id && 'jij', id === lobby.hostId && 'spelleider', out && 'doet niet mee', !out && !here && 'even weg', !out && !n && 'wacht op een plek', started && own && `nog ${rest} ${rest === 1 ? 'kaartje' : 'kaartjes'}`, here && here.build !== BUILD && 'heeft een andere versie'].filter(Boolean);
     const swap = (j) => change(() => { [order[i], order[j]] = [order[j], order[i]]; });
-    const tools = !host || !setting ? [] : [
-      el('button', { textContent: '↑', ariaLabel: `${names[id]} omhoog`, disabled: i === 0, onclick: swap(i - 1) }),
-      el('button', { textContent: '↓', ariaLabel: `${names[id]} omlaag`, disabled: i === order.length - 1, onclick: swap(i + 1) }),
-      ...(id !== lobby.id && !here ? [el('button', { textContent: '×', ariaLabel: `${names[id]} verwijderen`, onclick: change(() => { order.splice(i, 1); delete names[id]; }) })] : [])];
-    return el('div', { className: `member${here ? '' : ' away'}` }, el('b', { textContent: n ?? '–' }), el('span', {}, names[id] || 'Naamloos', ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])), ...tools);
-  });
-  const count = Math.min(PLAYERS, order.length), waiting = !host && !lobby.hostId;
+    const tools = !host ? [] : out ? [tool('+', `${names[id]} weer mee laten doen`, change(() => { lobby.removed = removed.filter((x) => x !== id); order.push(id); dealOut(lobby); }))] : [
+      ...(started ? [] : [tool('↑', `${names[id]} omhoog`, i ? swap(i - 1) : null, i === 0), tool('↓', `${names[id]} omlaag`, i < order.length - 1 ? swap(i + 1) : null, i === order.length - 1)]),
+      ...(id === lobby.id ? [] : [tool('×', `${names[id]} eruit halen`, () => removeDialog(id))])];
+    return el('div', { className: `member${here && !out ? '' : ' away'}` }, el('b', { textContent: n ?? '–' }), el('span', {}, names[id] || 'Naamloos', ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])), ...tools);
+  };
+  const waiting = !host && !lobby.hostId, players = Math.min(PLAYERS, order.length);
   const content = [el('div', { className: 'bar' }, el('h2', { textContent: host ? 'Jouw groep' : waiting ? 'Groep zoeken…' : `Groep van ${hostName()}` }),
-    state.player !== null ? el('button', { className: 'quiet', textContent: 'Naar het spel', onclick: home }) : el('button', { className: 'quiet', textContent: 'Stoppen', onclick: () => { leaveLobby(); state = fresh(); save(); home(); } }))];
-  if (linkState !== 'aan') content.push(el('p', { className: 'notice', role: 'status', textContent: navigator.onLine ? 'Verbinding maken…' : 'Geen internet. De groep heeft dat nodig tot het spel begint.' }));
-  else if (waiting) content.push(el('p', { className: 'notice', role: 'status', textContent: `Nog geen groep gevonden met code ${lobby.code}. Klopt de code, en heeft de gastheer het spel open staan?` }));
-  if (host) {
-    const image = el('img', { alt: 'QR-code om mee te doen' });
-    if (window.HMLobby) image.src = qrCache[invite] ??= HMLobby.qr(invite);
-    content.push(el('div', { className: 'invite' }, image, el('span', { textContent: 'Scan de code, of vul deze in:' }), el('b', { textContent: lobby.code }),
-      ...(navigator.share ? [el('button', { className: 'quiet', textContent: 'Stuur een uitnodiging', onclick: () => navigator.share({ title: 'Halve Minuut', text: 'Doe mee met Halve Minuut', url: invite }).catch(() => {}) })] : [])));
-  }
-  content.push(el('div', { className: 'members' }, ...rows));
+    ...(state.slots.length ? [el('button', { className: 'quiet', textContent: 'Naar het spel', onclick: home })] : []))];
+  if (linkState !== 'aan') content.push(el('p', { className: 'notice', role: 'status', textContent: navigator.onLine ? 'Verbinding maken…' : started ? 'Geen internet. Spelen kan gewoon; de groep wijzigen niet.' : 'Geen internet. De groep heeft dat nodig tot het spel begint.' }));
+  else if (waiting) content.push(el('p', { className: 'notice', role: 'status', textContent: `Nog geen groep gevonden met code ${lobby.code}. Klopt de code, en heeft de spelleider het spel open staan?` }));
+  const image = el('img', { alt: 'QR-code om mee te doen' });
+  if (window.HMLobby) image.src = qrCache[invite] ??= HMLobby.qr(invite);
+  if (!waiting) content.push(el('div', { className: 'invite' }, image, el('span', { textContent: started ? 'Nog iemand erbij? Scan de code of vul deze in:' : 'Scan de code, of vul deze in:' }), el('b', { textContent: lobby.code }),
+    ...(navigator.share ? [el('button', { className: 'quiet', textContent: 'Stuur een uitnodiging', onclick: () => navigator.share({ title: 'Halve Minuut', text: 'Doe mee met Halve Minuut', url: invite }).catch(() => {}) })] : [])));
+  content.push(el('div', { className: 'members' }, ...order.map(row), ...(host ? removed.filter((id) => online.some((x) => x.id === id)).map((id) => row(id, -1)) : [])));
   if (online.some((x) => x.build !== BUILD)) content.push(el('p', { className: 'notice', textContent: 'Niet iedereen heeft dezelfde versie. Laat iedereen het spel sluiten en opnieuw openen, anders kunnen er dubbele kaartjes komen.' }));
-  if (host && setting) {
+  if (host && !started) {
     content.push(el('div', { className: 'game' }, el('p', { textContent: 'Welk spel?' }), el('span', {},
       el('button', { className: 'quiet', textContent: '−', ariaLabel: 'Vorig spel', disabled: lobby.game <= 1, onclick: change(() => { lobby.game--; }) }), el('b', { textContent: `Spel ${lobby.game}` }),
       el('button', { className: 'quiet', textContent: '+', ariaLabel: 'Volgend spel', onclick: change(() => { lobby.game++; }) }))),
-    el('button', { className: 'main-button', textContent: `Start met ${count} ${count === 1 ? 'speler' : 'spelers'}`, disabled: linkState !== 'aan', onclick: () => {
-      lobby.start = { count, game: lobby.game, round: randomText(8) };
-      lobby.prep = false;
-      save();
-      publish();
-      follow();
-    } }));
-  } else if (host) {
-    content.push(el('p', { className: 'soft', textContent: `Spel ${start.game} is bezig.${start.count < PLAYERS ? ' Er kan nog één laatkomer bij.' : ''}` }),
-      holdButton('Houd vast voor een nieuw spel', change(() => { lobby.prep = true; lobby.game = Math.max(lobby.game, state.game) + 1; })));
+    el('p', { className: 'soft', textContent: 'Eerder al gespeeld met deze groep? Kies dan een ander spel.' }),
+    el('button', { className: 'main-button', textContent: `Start met ${players} ${players === 1 ? 'speler' : 'spelers'}`, disabled: linkState !== 'aan', onclick: change(startGame) }));
   } else if (!waiting) {
-    content.push(el('p', { className: 'soft', role: 'status', textContent: setting ? `Wachten tot ${hostName()} het spel start…` : numberOf(lobby.id) ? `Spel ${start.game} is bezig.` : `Spel ${start.game} is al bezig en alle plekken zijn bezet. Je doet mee zodra ${hostName()} een nieuw spel start.` }));
+    const mine = order.includes(lobby.id);
+    content.push(el('p', { className: 'soft', role: 'status', textContent: !mine && !host && order.length ? 'Je doet nu niet mee. De spelleider kan je weer toevoegen.' : !started ? `Wachten tot ${hostName()} het spel start…` : mine && !stacks[lobby.id] ? 'Alle plekken zijn bezet. Zodra er iemand weggaat, krijg jij kaartjes.'
+      : `Spel ${lobby.game} geldt voor de hele avond, ook als jullie meerdere potjes spelen. Gespeelde kaartjes komen niet terug.` }));
   }
+  content.push(el('button', { className: 'quiet', textContent: !host ? 'Ik stop ermee' : started ? 'Avond afsluiten' : 'Stoppen', onclick: leaveDialog }));
   $('lobby').replaceChildren(...content);
   if ($('lobby').hidden) show('lobby');
+}
+
+/** Laat de groep weten dat er een kaartje is gespeeld. */
+function noteUse() {
+  const { lobby } = state;
+  if (!lobby) return;
+  if (lobby.host) { for (const slot of state.slots) lobby.known[slot] = further(lobby.known[slot], state.used[slot]); dealOut(lobby); save(); follow(); }
+  publish();
 }
 
 /* ---- Installeren ---- */
@@ -558,7 +614,7 @@ function drawInstall() {
 }
 
 for (let n = 1; n <= PLAYERS; n++) $('numbers').append(el('button', { textContent: n, ariaLabel: `Speler ${n}`, onclick: () => choose(n) }));
-const choose = (n) => { state.player = n; save(); void wakeAudio(); home(); };
+const choose = (n) => { state.slots = [n]; state.used = {}; save(); void wakeAudio(); home(); };
 $('solo').onclick = () => choose(0);
 $('menu').onclick = menu;
 $('gameDown').onclick = () => setGame(-1);
@@ -573,10 +629,10 @@ if (state.turn) drawTurn(); else home();
 const invited = cleanCode(new URLSearchParams(location.search).get('groep'));
 if (location.search) history.replaceState(null, '', location.pathname);
 if (state.lobby) void connectLobby();
-if (invited && invited !== state.lobby?.code && !state.turn) joinDialog(invited);
+if (invited && invited !== state.lobby?.code && !state.turn) joinDialog(invited); else oldGroupDialog();
 // De verbinding herstelt zich meestal zelf; grijp pas in als dat na 15 seconden niet is gelukt.
 const revive = () => { if (document.visibilityState === 'visible' && state.lobby && navigator.onLine && !link?.alive() && Date.now() - lastTry > 15000) void connectLobby(); };
-document.addEventListener('visibilitychange', revive);
+document.addEventListener('visibilitychange', () => { revive(); if (document.visibilityState === 'visible' && !$('dialog').open) oldGroupDialog(); });
 addEventListener('online', revive);
 addEventListener('offline', () => { linkState = 'uit'; refreshLobby(); });
 setInterval(revive, 10000);
