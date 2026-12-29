@@ -206,7 +206,7 @@ const CARDS = [
 ["Las Vegas", "Bitcoin", "Michael van Gerwen", "Paraplu", "Miljoenenjacht"],
 ["The Last of Us", "Hooikoorts", "IJsland", "Tosti-ijzer", "Tarzan"],
 ["GTA 6", "Johnny Depp", "Gouden Eeuw", "Kaassoufflé", "Ahoy"],
-["Seoul", "Love Island", "Assepoester", "Monopoly", "Hoorapparaat"],
+["Seoul", "Love Island", "Assepoester", "Monopoly", "Haartransplantatie"],
 ["Microplastics", "Vrienden van Amstel Live", "Stonehenge", "Olivia Rodrigo", "Kerststress"],
 ["Karaoke", "Schotland", "Wendy van Dijk", "2 Unlimited", "AirPods"],
 ["San Francisco", "Frikandellenbroodje", "Mammoet", "Shakira", "Brabant"],
@@ -480,7 +480,7 @@ function menu() {
     item('Deel met de groep', shareDialog),
     item('Test het geluid', async () => { cancelTone(); await wakeAudio(); planTone(0); navigator.vibrate?.(300); }),
     item('Spelregels', rulesDialog),
-    item('Nieuw spel: opnieuw schudden', () => shuffleDialog(false)),
+    item('Nog een potje', () => shuffleDialog(false)),
     item('Nieuwe groep of ander nummer', resetDialog),
     closeButton());
 }
@@ -511,9 +511,12 @@ function drawGame() {
 const setGame = (step) => { state.game = Math.max(1, state.game + step); save(); drawGame(); };
 function shuffleDialog(empty) {
   const next = state.game + 1;
-  openDialog(empty ? 'Al jouw kaartjes zijn geweest' : 'Nieuw spel beginnen?',
-    el('p', { textContent: `Je gaat naar spel ${next}. Alle kaartjes worden opnieuw geschud en kunnen dus terugkomen.` }),
-    ...(state.player ? [el('p', { textContent: `Doe dit samen: iedereen moet op spel ${next} staan, anders kunnen er dubbele kaartjes komen.` })] : []),
+  const rest = left('blue') + left('yellow');
+  openDialog(empty ? 'Al jouw kaartjes zijn geweest' : 'Nog een potje?',
+    ...(empty ? [] : [el('p', { textContent: `Speel gewoon door. Jij hebt nog ${rest} ${rest === 1 ? 'kaartje' : 'kaartjes'} die nog niemand heeft gezien.` }),
+      el('button', { className: 'main-button', textContent: 'Doorspelen', onclick: () => $('dialog').close() }), el('h2', { textContent: 'Of opnieuw schudden' })]),
+    el('p', { textContent: `${empty ? '' : 'Doe dit pas als de kaartjes op zijn. '}Je gaat naar spel ${next} en kaartjes van eerder kunnen terugkomen.` }),
+    ...(state.player ? [el('p', { textContent: `Doe dit samen: iedereen moet op spel ${next} staan, anders krijgen jullie dezelfde kaartjes.` })] : []),
     holdButton(`Houd vast voor spel ${next}`, () => { state = { ...state, game: next, used: { blue: 0, yellow: 0 }, turn: null }; save(); $('dialog').close(); home(); }),
     closeButton(empty ? 'Nog niet' : 'Terug'));
 }
