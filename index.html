@@ -75,6 +75,7 @@ dialog::backdrop { background: #0b0820cc; }
 dialog h2 { font-size: 1.7rem; margin-bottom: 12px; }
 dialog p + p { margin-top: 8px; }
 dialog .quiet { background: #ebe7da; }
+dialog button:disabled { opacity: .45; cursor: default; }
 dialog .main-button { background: var(--ink); color: var(--paper); }
 dialog ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .qr { width: min(240px, 70vw); margin: auto; display: block; }
@@ -478,7 +479,7 @@ function menu() {
   openDialog('Menu',
     ...(canInstall() ? [el('button', { className: 'main-button', textContent: 'Zet op je telefoon', onclick: install })] : []),
     item('Deel met de groep', shareDialog),
-    item('Test het geluid', async () => { cancelTone(); await wakeAudio(); planTone(0); navigator.vibrate?.(300); }),
+    Object.assign(item(state.sound ? '✓ Geluid werkt' : 'Test het geluid', soundDialog), { disabled: !!state.sound }),
     item('Spelregels', rulesDialog),
     item('Nog een potje', () => shuffleDialog(false)),
     item('Nieuwe groep of ander nummer', resetDialog),
@@ -509,6 +510,21 @@ function drawGame() {
   $('gameDown').disabled = state.game <= 1;
 }
 const setGame = (step) => { state.game = Math.max(1, state.game + step); save(); drawGame(); };
+/** De app weet niet of het geluid echt te horen is (volume, stille stand, koptelefoon). Daarom vraagt hij het. */
+async function soundDialog() {
+  const button = (text, className, onclick) => el('button', { textContent: text, className, onclick, disabled: true });
+  const yes = button('Ja, ik hoorde hem', 'main-button', () => { state.sound = true; save(); menu(); });
+  const no = button('Nee', 'quiet', () => openDialog('Niets gehoord?',
+    el('ul', {}, ...['Zet het volume omhoog, ook dat van media.', 'Zet de stille stand uit.', 'Koppel een koptelefoon of speaker los.'].map((x) => el('li', { textContent: x }))),
+    el('button', { className: 'main-button', textContent: 'Probeer opnieuw', onclick: soundDialog }), closeButton()));
+  openDialog('Hoor je de toon?', yes, no);
+  cancelTone();
+  await wakeAudio();
+  planTone(0);
+  navigator.vibrate?.(300);
+  // Pas antwoorden als de toon klaar is, dan kan hij ook niet door elkaar klinken.
+  setTimeout(() => { yes.disabled = no.disabled = false; }, 1500);
+}
 function shuffleDialog(empty) {
   const next = state.game + 1;
   const rest = left('blue') + left('yellow');

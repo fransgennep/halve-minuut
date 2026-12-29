@@ -1,5 +1,5 @@
 // Bewaart het spel op de telefoon, zodat het ook zonder internet opent.
-const PREFIX = 'hm-app-', CACHE = PREFIX + '6376c35318', FILES = ['./', './bricolage.woff2', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './qr.svg'];
+const PREFIX = 'hm-app-', CACHE = PREFIX + '11789c76a4', FILES = ['./', './bricolage.woff2', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './qr.svg'];
 const urls = FILES.map((file) => new URL(file, self.registration.scope).href);
 self.addEventListener('install', (event) => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
